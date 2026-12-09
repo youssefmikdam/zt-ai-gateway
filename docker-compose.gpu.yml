@@ -1,0 +1,22 @@
+# Override GPU (NVIDIA) - machine de Smail: RTX 2060, 6 Go VRAM.
+# qwen2.5:3b (Q4) + contexte 4096 tient dans ~4-4.5 Go VRAM: on reste a NUM_PARALLEL=1
+# pour ne jamais depasser les 6 Go et basculer en shared memory (= tres lent).
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+# Le fichier docker-compose.yml (CPU) reste inchange: le prof peut tester sur un PC normal.
+services:
+  ollama:
+    mem_limit: 8g
+    environment:
+      - OLLAMA_NUM_PARALLEL=1        # 1 seul car 6 Go VRAM: pas de marge pour 2 contextes charges
+      - OLLAMA_MAX_LOADED_MODELS=1
+      - OLLAMA_KEEP_ALIVE=30m
+      - OLLAMA_NUM_GPU=999           # force le max de couches sur GPU (modele tient entier en VRAM)
+      - NVIDIA_VISIBLE_DEVICES=all
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

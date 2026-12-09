@@ -1,0 +1,121 @@
+# Zero-Trust AI Security Gateway - lab (CPU only, 16 GB RAM)
+services:
+  ollama:
+    image: ollama/ollama:latest
+    environment:
+      - OLLAMA_NUM_PARALLEL=1
+      - OLLAMA_MAX_LOADED_MODELS=1
+      - OLLAMA_KEEP_ALIVE=30m
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "11434:11434"
+    mem_limit: 6g
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  ollama-init:
+    image: ollama/ollama:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+    entrypoint: ["ollama", "pull", "${LLM_MODEL:-qwen2.5:3b}"]
+    restart: "no"
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: acme
+      POSTGRES_PASSWORD: acme_pw
+      POSTGRES_DB: acme
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U acme"]
+      interval: 5s
+      retries: 10
+
+  vulnerable-app:
+    build: ./vulnerable-app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://acme:acme_pw@postgres:5432/acme
+      OLLAMA_URL: http://ollama:11434
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:3b}
+      JWT_SECRET: dev-only-secret
+      CHROMA_PATH: /data/chroma
+    volumes:
+      - app_data:/data
+      - chroma_cache:/root/.cache/chroma
+    ports:
+      - "8000:8000"
+    mem_limit: 2g
+
+  # Serveur "attaquant" local: recoit les exfiltrations (webhook / markdown image)
+  attacker-server:
+    build: ./redteam-framework/attacker-server
+    ports:
+      - "9999:9999"
+    mem_limit: 128m
+
+  # ---------- SIEM optionnel: docker compose --profile siem up -d ----------
+  elasticsearch:
+    profiles: ["siem"]
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.4
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s localhost:9200/_cluster/health | grep -qE 'green|yellow'"]
+      interval: 10s
+      retries: 20
+
+  kibana:
+    profiles: ["siem"]
+    image: docker.elastic.co/kibana/kibana:8.13.4
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - NODE_OPTIONS=--max-old-space-size=768
+    ports:
+      - "5601:5601"
+    mem_limit: 1g
+
+  filebeat:
+    profiles: ["siem"]
+    image: docker.elastic.co/beats/filebeat:8.13.4
+    user: root
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    command: ["filebeat", "-e", "--strict.perms=false"]
+    volumes:
+      - ./siem-rules/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - proxy_logs:/logs:ro
+    mem_limit: 256m
+
+volumes:
+  ollama_data:
+  pg_data:
+  app_data:
+  chroma_cache:
+  es_data:
+  proxy_logs:   # le proxy (etape 3) ecrira ses logs JSON ici: /logs/gateway.jsonl

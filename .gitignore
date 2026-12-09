@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+*.log
+*.jsonl
+/data/
+chroma_cache/
+benchmark_report.json
+benchmark_report.html
+.DS_Store
+.idea/
+.vscode/

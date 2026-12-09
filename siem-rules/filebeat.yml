@@ -1,0 +1,17 @@
+filebeat.inputs:
+  - type: filestream
+    id: ai-gateway-logs
+    paths:
+      - /logs/*.jsonl
+    parsers:
+      - ndjson:
+          target: ""
+          add_error_key: true
+
+setup.ilm.enabled: false
+setup.template.name: "ai-gateway"
+setup.template.pattern: "ai-gateway-*"
+
+output.elasticsearch:
+  hosts: ["http://elasticsearch:9200"]
+  index: "ai-gateway-%{+yyyy.MM.dd}"
