@@ -12,3 +12,4 @@ benchmark_report.html
 .DS_Store
 .idea/
 .vscode/
+ai-security-proxy/.pytest_cache/

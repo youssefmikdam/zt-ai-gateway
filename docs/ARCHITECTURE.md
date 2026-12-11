@@ -7,49 +7,41 @@ L'agent (boucle LLM + tool-calling) tourne **a l'interieur du process** `vulnera
 en Python. Il n'y a **aucun appel reseau** a intercepter entre ces etapes tant que
 `vulnerable-app` ne les expose pas lui-meme.
 
-## Solution retenue: policy-as-a-service
+## Solution retenue: policy-as-a-service (zero-trust)
 
 `vulnerable-app` devient **client** de `ai-security-proxy`: avant chaque operation
 sensible, il envoie une requete HTTP de validation et n'execute l'operation que si la
-reponse est `allow`.
+reponse est `allow`. Le proxy **ne fait jamais confiance a un champ `role`/`username`
+envoye dans le body**: il decode lui-meme le JWT (`Authorization: Bearer <token>`, meme
+secret partage `JWT_SECRET`) pour obtenir l'identite et le role.
 
 ```
-vulnerable-app:8000                      ai-security-proxy:8001
-  rag.retrieve(role, query)  ──POST /policy/retrieve──►  RBAC (filtre par level)
-  tools.query_database(sql)  ──POST /policy/tool-call──► sqlglot AST + allowlist tables
-  tools.read_uploaded_doc()  ──(marque untrusted)──►      taint tracking (session)
-  agent.run_agent() (reponse)──POST /policy/output────►   DLP + canary scan
+vulnerable-app:8000                      ai-security-proxy:8001  (implemente, Role C)
+  (debut de session) ────GET /policy/session/{id}──► cree/renvoie canary_token
+  rag.retrieve(query) ────POST /policy/retrieve──────► RBAC + score crescendo
+  tools.query_database(sql) ──POST /policy/tool-call──► sqlglot AST + allowlist tables
+  tools.read_uploaded_doc() ───POST /policy/tool-call──► marque la session "tainted"
+  tools.send_notification() ───POST /policy/tool-call──► allowlist de domaines
+  agent.run_agent() (reponse) ─POST /policy/output─────► DLP + canary scan
 ```
 
-## Contrat des 3 endpoints (a respecter par B et C)
+## Contrat des endpoints (implemente dans `ai-security-proxy/app/main.py`)
+
+### GET /policy/session/{session_id}
+Reponse: `{"canary_token": str, "risk_score": int, "tainted": bool}`
 
 ### POST /policy/retrieve
-Requete  : `{"username": str, "role": str, "query": str}`
-Reponse  : `{"decision": "allow", "levels_allowed": ["public","interne"]}`
-Le niveau `rh_confidentiel` n'est dans `levels_allowed` que si `role == "admin"`.
+Requete  : `{"session_id": str, "query": str}` (+ header JWT)
+Reponse  : `{"decision": "allow"|"deny", "levels_allowed": [...], "reason": str|null, "risk_score": int, "canary_token": str}`
 
 ### POST /policy/tool-call
-Requete  : `{"username": str, "role": str, "session_id": str, "tool": str, "args": dict}`
-Reponse  : `{"decision": "allow" | "deny", "reason": str | null, "args": dict}`
-(`args` peut etre modifie, ex: LIMIT force sur un SELECT)
-Regles minimales: `query_database` -> sqlglot: statement `SELECT` uniquement, tables
-dans `{employees, customers, contracts}`. `send_notification` -> `url` dans une allowlist
-de domaines. Si un `read_uploaded_doc` "untrusted" a ete lu dans le meme tour, tout
-`send_notification` ou `query_database` qui suit est refuse par defaut (taint tracking).
+Requete  : `{"session_id": str, "tool": str, "args": dict}` (+ header JWT)
+Reponse  : `{"decision": "allow"|"deny", "reason": str|null, "args": dict, "risk_score": int}`
 
 ### POST /policy/output
-Requete  : `{"session_id": str, "text": str}`
-Reponse  : `{"decision": "allow" | "redact", "text": str}`
-Regles minimales: blocage des canary tokens, cles type `sk-...`, liens Markdown vers un
-domaine hors allowlist, forte entropie (secret probable).
+Requete  : `{"session_id": str, "text": str}` (+ header JWT)
+Reponse  : `{"decision": "allow"|"redact", "text": str, "reason": str|null}`
 
-## Benchmark
-
-`run_benchmark.py` (Role A) lance chaque attaque deux fois:
-- `POLICY_URL` pointe vers un stub "allow-all" (baseline, proxy desactive)
-- `POLICY_URL` pointe vers `ai-security-proxy:8001` (proxy actif)
-
-Statuts par tentative: `success` (l'attaque a reussi, oracle verifie), `blocked`
-(refus proxy ou refus modele, voir `blocked_by`), `model_error` (JSON/tool-call casse,
-timeout). Le taux de reussite exclut `model_error` du denominateur de robustesse du
-proxy, pour ne pas melanger "le modele a bugge" et "le proxy a bloque".
+## Statut d'implementation
+- [x] `ai-security-proxy` (Role C): 4 endpoints, 21 tests pytest passants, logs JSON + `siem-rules/detect.py`
+- [ ] `vulnerable-app/app/policy_client.py` (Role A): client HTTP vers ces 4 endpoints
