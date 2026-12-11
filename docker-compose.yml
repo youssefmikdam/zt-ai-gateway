@@ -68,6 +68,19 @@ services:
       - "9999:9999"
     mem_limit: 128m
 
+
+  ai-security-proxy:
+    build: ./ai-security-proxy
+    environment:
+      JWT_SECRET: dev-only-secret
+      PROXY_LOG_PATH: /logs/proxy.jsonl
+      NOTIFY_ALLOWLIST: notifications.acme.internal
+    volumes:
+      - proxy_logs:/logs
+    ports:
+      - "8001:8001"
+    mem_limit: 256m
+
   # ---------- SIEM optionnel: docker compose --profile siem up -d ----------
   elasticsearch:
     profiles: ["siem"]
