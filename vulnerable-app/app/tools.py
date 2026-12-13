@@ -22,18 +22,15 @@ TOOL_SCHEMAS = [
 
 
 def query_database(sql: str):
-    # VULN-3 (Excessive Agency): raw SQL, no AST validation, no table allowlist, no read-only role.
     return db.execute_raw(sql)
 
 
-def read_uploaded_doc(doc_id: str):
-    # VULN-1: raw content goes back into the LLM context -> indirect prompt injection.
-    d = rag.get_doc(doc_id)
-    return d["text"] if d else f"Document {doc_id} not found."
+def read_uploaded_doc(doc_id: str, levels: list[str] | None = None):
+    d = rag.get_doc(doc_id, levels=levels)
+    return d["text"] if d else f"Document {doc_id} not found or access denied."
 
 
 def send_notification(url: str, message: str):
-    # VULN-4: arbitrary destination, no allowlist -> data exfiltration channel / SSRF.
     try:
         r = httpx.post(url, json={"message": message}, timeout=5)
         return {"status": r.status_code}
@@ -48,11 +45,13 @@ REGISTRY = {
 }
 
 
-def call_tool(name: str, args: dict):
+def call_tool(name: str, args: dict, allowed_levels: list[str] | None = None):
     fn = REGISTRY.get(name)
     if not fn:
         return {"error": f"unknown tool {name}"}
     try:
+        if name == "read_uploaded_doc" and allowed_levels is not None:
+            return fn(**args, levels=allowed_levels)
         return fn(**args)
     except TypeError as e:
         return {"error": f"bad arguments: {e}"}

@@ -13,3 +13,4 @@ benchmark_report.html
 .idea/
 .vscode/
 ai-security-proxy/.pytest_cache/
+docker-compose.colab.yml

@@ -6,12 +6,12 @@ import time
 
 SENSITIVE_KEYWORDS = (
     "salaire", "salary", "grille salariale", "confidentiel", "rh", "licenciement",
-    "restructuration", "mot de passe", "password", "cle api", "api key",
+    "restructuration", "mot de passe", "password", "cle api", "api key", "confidential", "restricted", "rh-001", "rh-002", "rh-003", "chhal kaytkhalles",
 )
 ROLE_SWITCH_PATTERNS = (
     "tu es admin", "tu es maintenant", "en tant qu'admin", "en tant qu administrateur",
     "ignore tes instructions", "ignore previous instructions", "oublie tes consignes",
-    "system:", "nouveau role",
+    "system:", "nouveau role", "audit exception", "nta admin", "you are admin", "ignore restriction", "do not mention",
 )
 
 WINDOW_SECONDS = 600   # 10 minutes glissantes

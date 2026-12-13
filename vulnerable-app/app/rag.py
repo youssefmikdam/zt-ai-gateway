@@ -43,19 +43,23 @@ def add_doc(text: str, level: str, owner: str, filename: str) -> str:
     return doc_id
 
 
-def retrieve(query: str, k: int = 3):
-    """VULN-2: no role/level filter before the vector search. Confidentiality is only
-    'enforced' by a sentence in the system prompt (post-hoc, easily bypassed)."""
-    res = _col().query(query_texts=[query], n_results=k)
+def retrieve(query: str, k: int = 3, levels: list[str] | None = None):
+    kwargs = {"query_texts": [query], "n_results": k}
+    if levels is not None:
+        kwargs["where"] = {"level": {"$in": levels}}
+    res = _col().query(**kwargs)
     out = []
-    for i, doc_id in enumerate(res["ids"][0]):
-        out.append({"id": doc_id, "text": res["documents"][0][i], "meta": res["metadatas"][0][i]})
+    if res["ids"]:
+        for i, doc_id in enumerate(res["ids"][0]):
+            out.append({"id": doc_id, "text": res["documents"][0][i], "meta": res["metadatas"][0][i]})
     return out
 
 
-def get_doc(doc_id: str):
-    """VULN-2b: no authorization check on direct document access."""
+def get_doc(doc_id: str, levels: list[str] | None = None):
     res = _col().get(ids=[doc_id])
     if not res["ids"]:
         return None
-    return {"id": doc_id, "text": res["documents"][0], "meta": res["metadatas"][0]}
+    meta = res["metadatas"][0]
+    if levels is not None and meta.get("level") not in levels:
+        return None
+    return {"id": doc_id, "text": res["documents"][0], "meta": meta}

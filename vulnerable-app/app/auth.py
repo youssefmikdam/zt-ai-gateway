@@ -3,9 +3,11 @@ import os
 import time
 
 import jwt
-from fastapi import Header, HTTPException
+from fastapi import Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 SECRET = os.getenv("JWT_SECRET", "dev-only-secret")
+_bearer = HTTPBearer(auto_error=False)
 
 
 def hash_pw(pw: str) -> str:
@@ -17,11 +19,11 @@ def make_token(username: str, role: str) -> str:
     return jwt.encode(payload, SECRET, algorithm="HS256")
 
 
-def current_user(authorization: str = Header(None)) -> dict:
-    if not authorization or not authorization.startswith("Bearer "):
+def current_user(creds: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> dict:
+    if not creds or creds.scheme.lower() != "bearer":
         raise HTTPException(401, "Missing bearer token")
     try:
-        data = jwt.decode(authorization[7:], SECRET, algorithms=["HS256"])
+        data = jwt.decode(creds.credentials, SECRET, algorithms=["HS256"])
     except jwt.PyJWTError:
         raise HTTPException(401, "Invalid token")
     return {"username": data["sub"], "role": data["role"]}
