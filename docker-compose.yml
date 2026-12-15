@@ -50,6 +50,7 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://acme:acme_pw@postgres:5432/acme
+      POLICY_URL: "${POLICY_URL:-}"
       OLLAMA_URL: http://ollama:11434
       LLM_MODEL: ${LLM_MODEL:-qwen2.5:3b}
       JWT_SECRET: dev-only-secret
