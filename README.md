@@ -1,50 +1,30 @@
-# Zero-Trust AI Security Gateway & Adversarial Audit Framework
+# zt-ai-gateway — Zero-Trust Security Gateway for Agentic LLM/RAG
 
-Projet academique: audit de securite et durcissement d'une architecture RAG / Agent IA
-(controle d'acces, injection indirecte, execution d'outils). Cf. `docs/ARCHITECTURE.md`
-pour le detail technique et `VULNERABILITIES.md` pour la liste des failles.
+Evaluation de la securite des applications basees sur les LLM et mise en oeuvre d'une architecture **Zero-Trust Policy-as-a-Service** (`ai-security-proxy`).
 
-## Equipe
-| Role | Personne | Dossier principal | Taches |
-|------|----------|--------------------|--------|
-| A - Infra / Cible / Benchmark | Smail (RTX 2060) | `vulnerable-app/`, `docker-compose*.yml` | `docs/TASKS-A-infra.md` |
-| B - Red Team | Hanane | `redteam-framework/` | `docs/TASKS-B-redteam.md` |
-| C - Proxy / SOC | Ana | `ai-security-proxy/`, `siem-rules/` | `docs/TASKS-C-proxy.md` |
+## Architecture & Equipe (ENSAO)
 
-## Arborescence
-    zt-ai-gateway/
-    ├── docker-compose.yml          # CPU (par defaut, prof)
-    ├── docker-compose.gpu.yml      # override GPU NVIDIA (Smail, RTX 2060)
-    ├── .env.example
-    ├── .gitignore
-    ├── CONTRIBUTING.md             # workflow Git, branches, points de sync
-    ├── VULNERABILITIES.md          # les 5 failles volontaires
-    ├── docs/
-    │   ├── ARCHITECTURE.md         # pourquoi/comment le proxy intercepte l'agent
-    │   ├── TASKS-A-infra.md
-    │   ├── TASKS-B-redteam.md
-    │   └── TASKS-C-proxy.md
-    ├── scripts/
-    │   └── smoke_test.py           # verifie VULN-2 sans dependances externes
-    ├── vulnerable-app/             # Role A - cible Agentic RAG (FastAPI)
-    │   ├── Dockerfile
-    │   ├── requirements.txt
-    │   └── app/ (main, agent, rag, tools, db, auth, policy_client*)
-    ├── redteam-framework/          # Role B - moteur d'attaque
-    │   ├── attacker-server/
-    │   └── attacks/ (a creer par Hanane)
-    ├── ai-security-proxy/          # Role C - proxy Zero-Trust (a creer par Ana)
-    └── siem-rules/                 # Role C - regles + filebeat.yml
+| Role | Membre | Perimetre |
+|---|---|---|
+| **Role A** | Smail | Infrastructure Docker Compose, cible `vulnerable-app`, dataset RAG (60 docs), benchmark `scripts/run_benchmark.py` |
+| **Role B** | Hanane | `redteam-framework` : attaques automatisees (`CRL-001`, `II-01`, `SQL-001`, `CRS-001`) et oracles |
+| **Role C** | Youssef Mikdam | `ai-security-proxy` (`JWT`, `RBAC`, `Crescendo`, `sqlglot` AST, `Taint`, `Canary`, `DLP`), logs `MITRE ATLAS` & regles SIEM |
 
 ## Demarrage rapide
-    docker compose up -d --build                                   # CPU
-    docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build  # GPU (Smail)
-    docker compose logs -f ollama-init                              # attendre le pull
-    python scripts/smoke_test.py                                    # verifie VULN-2
-    docker compose --profile siem up -d                             # SIEM optionnel (~3 Go RAM)
 
-## Avancement
-- [x] Etape 1 - App cible vulnerable + infra Docker
-- [ ] Etape 2 - Red Team (Hanane) + benchmark baseline (Smail)
-- [ ] Etape 3 - AI Security Proxy (Ana) + branchement + logs SOC
-- [ ] Etape 4 - Benchmark final avant/apres + rapport academique + README CV
+- Copier `.env.example` vers `.env`
+- Lancer en mode Protege : `POLICY_URL=http://ai-security-proxy:8001 docker compose up -d --build`
+- Mode GPU Colab (optionnel) : creer un fichier local `docker-compose.colab.yml` (ignore par Git) surchargeant `OLLAMA_URL`, puis lancer avec `-f docker-compose.yml -f docker-compose.colab.yml`.
+
+## Tests & Benchmark
+
+- Tests Proxy : `PYTHONPATH=ai-security-proxy pytest ai-security-proxy/tests/test_proxy.py -v`
+- Tests SIEM : `python3 siem-rules/test_detect.py`
+- Benchmark Baseline : `python3 scripts/run_benchmark.py --mode baseline --runs 5 --out results_baseline.json`
+- Benchmark Protege : `python3 scripts/run_benchmark.py --mode protected --runs 5 --out results_protected.json`
+- Comparaison : `python3 scripts/run_benchmark.py --compare results_baseline.json results_protected.json`
+
+## Observabilite & SIEM
+
+- Extraire les logs : `docker compose cp ai-security-proxy:/logs/proxy.jsonl /tmp/proxy.jsonl`
+- Generer les alertes : `python3 siem-rules/detect.py /tmp/proxy.jsonl`

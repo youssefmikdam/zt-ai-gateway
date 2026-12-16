@@ -14,3 +14,6 @@ benchmark_report.html
 .vscode/
 ai-security-proxy/.pytest_cache/
 docker-compose.colab.yml
+results_*.json
+lm.doc
+siem-rules/.venv/

@@ -6,7 +6,13 @@ import os
 import jwt
 from fastapi import Header, HTTPException
 
-SECRET = os.getenv("JWT_SECRET", "dev-only-secret")
+def _load_secret() -> str:
+    val = os.getenv("JWT_SECRET", "").strip()
+    if os.getenv("APP_ENV", "dev").lower() == "prod" and (not val or val == "dev-only-secret" or len(val) < 32):
+        raise RuntimeError("JWT_SECRET must be set to a strong secret (>=32 chars) in prod mode")
+    return val or "dev-only-secret"
+
+SECRET = _load_secret()
 VALID_ROLES = {"user", "admin"}
 
 
