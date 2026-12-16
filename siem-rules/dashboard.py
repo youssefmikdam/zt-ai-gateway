@@ -2,15 +2,22 @@ import json
 import sys
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import streamlit as st
+
+# Reuse the real SIEM detection engine from detect.py
+SIEM_DIR = Path(__file__).resolve().parent
+if str(SIEM_DIR) not in sys.path:
+    sys.path.insert(0, str(SIEM_DIR))
+import detect as siem_detect
 
 st.set_page_config(page_title="ZT-AI Gateway SOC Dashboard", layout="wide")
 st.title("ZT-AI Gateway — SOC Security Dashboard")
 
 log_path = st.sidebar.text_input("Chemin proxy.jsonl", "/tmp/proxy.jsonl")
 only_blocked = st.sidebar.checkbox("Afficher uniquement les blocages", value=False)
-st.sidebar.caption("Rafraichir les logs: docker compose cp ai-security-proxy:/logs/proxy.jsonl /tmp/proxy.jsonl")
+st.sidebar.caption("Rafraichir: docker compose cp ai-security-proxy:/logs/proxy.jsonl /tmp/proxy.jsonl")
 
 p = Path(log_path)
 if not p.exists():
@@ -36,37 +43,20 @@ if "ts" in df.columns:
     df["time"] = pd.to_datetime(df["ts"], unit="s", errors="coerce").dt.strftime("%Y-%m-%d %H:%M:%S")
 df["blocked"] = df.get("blocked", False).fillna(False).astype(bool)
 
-# --- Compute SIEM Alerts (same logic as detect.py) ---
+# Real alerts from detect.py (single source of truth)
 alerts = []
-WINDOW = 300
-blocked_df = df[df["blocked"]].sort_values("ts")
-for sid, grp in blocked_df.groupby("session_id"):
-    times = []
-    for _, r in grp.iterrows():
-        t = float(r["ts"])
-        times = [x for x in times if t - x <= WINDOW]
-        times.append(t)
-        if len(times) >= 3:
-            alerts.append({
-                "severity": "HIGH",
-                "rule": "repeated_blocks",
-                "session_id": sid,
-                "user": r.get("user"),
-                "count": len(times),
-                "mitre_atlas": r.get("mitre_atlas"),
-                "reason": r.get("reason"),
-            })
-            break
-for _, r in df[df.get("reason") == "canary_token_leak"].iterrows():
-    alerts.append({
-        "severity": "CRITICAL",
-        "rule": "canary_leak",
-        "session_id": r.get("session_id"),
-        "user": r.get("user"),
-        "count": 1,
-        "mitre_atlas": r.get("mitre_atlas"),
-        "reason": r.get("reason"),
-    })
+if hasattr(siem_detect, "detect_file"):
+    alerts = list(siem_detect.detect_file(str(p)))
+elif hasattr(siem_detect, "detect"):
+    alerts = list(siem_detect.detect(rows))
+else:
+    # Fallback matching detect.py subprocess JSONL output
+    import subprocess
+    out = subprocess.check_output([sys.executable, str(SIEM_DIR / "detect.py"), str(p)], text=True)
+    for ln in out.splitlines():
+        ln = ln.strip()
+        if ln.startswith("{"):
+            alerts.append(json.loads(ln))
 
 # --- KPIs ---
 total = len(df)
@@ -78,13 +68,29 @@ c2.metric("Decisions bloquees", n_blocked)
 c3.metric("Taux de blocage", f"{pct_blocked:.1f}%")
 c4.metric("Alertes SIEM", len(alerts))
 
+
+def bar_chart(series: pd.Series, x_title: str, color: str):
+    chart_df = series.reset_index()
+    chart_df.columns = [x_title, "count"]
+    return (
+        alt.Chart(chart_df)
+        .mark_bar(color=color, cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+        .encode(
+            x=alt.X(f"{x_title}:N", sort="-y", title=x_title, axis=alt.Axis(labelAngle=0)),
+            y=alt.Y("count:Q", title="Blocages", scale=alt.Scale(domainMin=0, nice=True), axis=alt.Axis(tickMinStep=1)),
+            tooltip=[x_title, "count"],
+        )
+        .properties(height=300)
+    )
+
+
 # --- Charts ---
 col_l, col_r = st.columns(2)
 with col_l:
     st.subheader("Blocages par MITRE ATLAS")
     m_counts = df[df["blocked"] & df["mitre_atlas"].notna()]["mitre_atlas"].value_counts()
     if not m_counts.empty:
-        st.bar_chart(m_counts)
+        st.altair_chart(bar_chart(m_counts, "MITRE ATLAS", "#38bdf8"), use_container_width=True)
     else:
         st.info("Aucun blocage MITRE ATLAS.")
 
@@ -92,7 +98,7 @@ with col_r:
     st.subheader("Blocages par OWASP LLM")
     o_counts = df[df["blocked"] & df["owasp_llm"].notna()]["owasp_llm"].value_counts()
     if not o_counts.empty:
-        st.bar_chart(o_counts)
+        st.altair_chart(bar_chart(o_counts, "OWASP LLM", "#f59e0b"), use_container_width=True)
     else:
         st.info("Aucun blocage OWASP LLM.")
 
