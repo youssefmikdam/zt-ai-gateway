@@ -48,7 +48,7 @@ alerts = []
 if hasattr(siem_detect, "detect_file"):
     alerts = list(siem_detect.detect_file(str(p)))
 elif hasattr(siem_detect, "detect"):
-    alerts = list(siem_detect.detect(rows))
+    alerts = list(siem_detect.detect(str(p)))
 else:
     # Fallback matching detect.py subprocess JSONL output
     import subprocess
